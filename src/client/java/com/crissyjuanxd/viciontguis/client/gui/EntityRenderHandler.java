@@ -14,6 +14,12 @@ import java.util.UUID;
 
 public final class EntityRenderHandler {
 
+    /**
+     * Desplazamiento vertical que usa vanilla al dibujar al jugador en el
+     * inventario (InventoryScreen#drawBackground).
+     */
+    private static final float ENTITY_Y_OFFSET = 0.0625f;
+
     private EntityRenderHandler() {}
 
     public static LivingEntity getOrCreateEntity(GuiElement element, MinecraftClient client) {
@@ -69,11 +75,20 @@ public final class EntityRenderHandler {
         int absX2 = (int) (physCenterX + (rx + element.width - 2 - virtCenterX) * scale);
         int absY2 = (int) (physCenterY + (ry + element.height - 4 - virtCenterY) * scale);
 
-        int scaledSize = (int) (element.entityScale * scale);
+        // Sin area no hay nada que dibujar (p. ej. al final de la animacion de cierre).
+        if (absX2 <= absX1 || absY2 <= absY1) return;
 
-        // Ya no necesitamos empujar en Z, la 1.21.11 lo gestiona solo.
+        int scaledSize = (int) (element.entityScale * scale);
+        if (scaledSize <= 0) return;
+
+        // En 1.21.11 la firma es:
+        //   drawEntity(context, x1, y1, x2, y2, size, yOffset, mouseX, mouseY, entity)
+        // Antes se pasaba (size, mouseX, mouseY, 0.0625f): el mouseX acababa como
+        // desplazamiento vertical y la entidad se dibujaba cientos de bloques
+        // fuera de su recuadro, por eso la tarjeta salia vacia.
         context.enableScissor(absX1, absY1, absX2, absY2);
-        InventoryScreen.drawEntity(context, absX1, absY1, absX2, absY2, scaledSize, mouseX, mouseY, 0.0625f, entity);
+        InventoryScreen.drawEntity(context, absX1, absY1, absX2, absY2, scaledSize, ENTITY_Y_OFFSET,
+                (float) mouseX, (float) mouseY, entity);
         context.disableScissor();
     }
 }
