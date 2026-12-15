@@ -78,6 +78,10 @@ public final class GuiElementFactory {
                 Item item = Registries.ITEM.get(Identifier.of(itemIdStr));
                 mcItem = new ItemStack(item);
 
+                if (obj.has("item_model")) {
+                    Identifier model = Identifier.tryParse(obj.get("item_model").getAsString());
+                    if (model != null) mcItem.set(DataComponentTypes.ITEM_MODEL, model);
+                }
                 if (obj.has("custom_model_data")) {
                     int cmd = obj.get("custom_model_data").getAsInt();
                     mcItem.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(List.of(), List.of(), List.of(), List.of(cmd)));
@@ -104,7 +108,7 @@ public final class GuiElementFactory {
         int texWidth = obj.has("texture_width") ? obj.get("texture_width").getAsInt() : width;
         int texHeight = obj.has("texture_height") ? obj.get("texture_height").getAsInt() : height;
 
-        boolean isButton = type.equals("custom_button") || type.equals("item_slot") || type.equals("invisible_button") || type.equals("entity");
+        boolean isButton = type.equals("text_input") || type.equals("custom_button") || type.equals("item_slot") || type.equals("invisible_button") || type.equals("entity");
         String action = obj.has("action") ? obj.get("action").getAsString() : null;
 
         List<Text> tooltipLines = parseTooltip(obj, mcItem);

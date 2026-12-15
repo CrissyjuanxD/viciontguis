@@ -61,7 +61,6 @@ public final class GuiNetworkHandler {
     }
 
     public static void sendAction(String guiId, String action) {
-        System.out.println("[ViciontGuis] Acción enviada al servidor: " + action + " (gui: " + guiId + ")");
         if (ClientPlayNetworking.canSend(GuiActionPayload.ID)) {
             String safeGuiId = guiId != null ? guiId : "none";
             ClientPlayNetworking.send(new GuiActionPayload(safeGuiId, action));

@@ -22,6 +22,7 @@ import java.util.Map;
 
 @Environment(EnvType.CLIENT)
 public class ViciontGuisClient implements ClientModInitializer {
+    private boolean formsAnnounced;
 
     public static KeyBinding GuiKey;
     public static float MENU_VOLUME = 1.0f;
@@ -51,6 +52,12 @@ public class ViciontGuisClient implements ClientModInitializer {
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!formsAnnounced && client.player != null && client.getNetworkHandler() != null
+                    && net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(
+                    com.crissyjuanxd.viciontguis.client.network.GuiActionPayload.ID)) {
+                GuiNetworkHandler.sendAction("viciontguis", "viciontguis_forms_v1");
+                formsAnnounced = true;
+            }
             while (GuiKey.wasPressed()) {
                 if (client.currentScreen instanceof DynamicGuiScreen) {
                     ((DynamicGuiScreen) client.currentScreen).close();
@@ -61,7 +68,10 @@ public class ViciontGuisClient implements ClientModInitializer {
         });
 
         // Los overlays (bossbars custom incluidas) son del servidor: se limpian al salir
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(OverlayManager::clearAll));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+            formsAnnounced = false;
+            OverlayManager.clearAll();
+        }));
 
         // Evento: Al entrar al mundo o servidor, simulamos la llegada de los overlays desde el plugin
 /*        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {

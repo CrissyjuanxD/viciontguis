@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.input.CharInput;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
@@ -20,7 +21,8 @@ import java.util.function.Consumer;
 
 public class DynamicGuiScreen extends Screen {
 
-    private final String jsonPayload;
+    private String jsonPayload;
+    private final GuiForm form = new GuiForm();
     private final Consumer<String> actionHandler;
     private final List<GuiElement> interactableElements = new ArrayList<>();
 
@@ -72,6 +74,7 @@ public class DynamicGuiScreen extends Screen {
         try {
             JsonObject guiData = JsonParser.parseString(jsonPayload).getAsJsonObject();
             GuiElementFactory.ParseResult result = GuiElementFactory.parse(guiData, this.textRenderer);
+            form.load(guiData);
             this.background = result.background();
             this.interactableElements.addAll(result.elements());
 
@@ -95,8 +98,10 @@ public class DynamicGuiScreen extends Screen {
         try {
             JsonObject guiData = JsonParser.parseString(newJsonPayload).getAsJsonObject();
             GuiElementFactory.ParseResult result = GuiElementFactory.parse(guiData, this.textRenderer);
+            form.load(guiData);
             this.background = result.background();
 
+            this.jsonPayload = newJsonPayload;
             Map<String, GuiElement> previous = new HashMap<>();
             for (GuiElement el : this.interactableElements) {
                 previous.put(el.id, el);
@@ -116,7 +121,14 @@ public class DynamicGuiScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(CharInput input) {
+        if (!isClosing && input.isValidChar() && form.type(input.asString())) return true;
+        return super.charTyped(input);
+    }
+
+    @Override
     public boolean keyPressed(KeyInput input) {
+        if (!isClosing && form.key(input, actionHandler)) return true;
         if (ViciontGuisClient.GuiKey.matchesKey(input)) {
             this.close();
             return true;
@@ -180,7 +192,7 @@ public class DynamicGuiScreen extends Screen {
         for (GuiElement element : interactableElements) {
             context.getMatrices().pushMatrix();
 
-            boolean isHovered = animScale >= 1.0f && !isClosing && element.isHovered(adjMouseX, adjMouseY, virtualSw, virtualSh);
+            boolean isHovered = !form.disabled(element.id) && animScale >= 1.0f && !isClosing && element.isHovered(adjMouseX, adjMouseY, virtualSw, virtualSh);
 
             if (isHovered && !element.type.equals("invisible_button")) {
                 if (!element.wasHovered) {
@@ -202,6 +214,7 @@ public class DynamicGuiScreen extends Screen {
             }
 
             switch (element.type) {
+                case "text_input" -> form.render(element, context, textRenderer, virtualSw, virtualSh);
                 case "item_slot" -> GuiElementRenderer.renderItemSlot(context, element, virtualSw, virtualSh, isHovered);
                 case "entity" -> {
                     if (element.texture != null) {
@@ -227,7 +240,7 @@ public class DynamicGuiScreen extends Screen {
                 case "invisible_button" -> {}
                 default -> GuiElementRenderer.renderImage(context, element, virtualSw, virtualSh);
             }
-
+            form.decorate(element, context, virtualSw, virtualSh, isHovered);
             context.getMatrices().popMatrix();
         }
 
@@ -269,10 +282,12 @@ public class DynamicGuiScreen extends Screen {
                 GuiElement element = interactableElements.get(i);
                 if (element.isButton && element.isHovered(adjMouseX, adjMouseY, virtualSw, virtualSh)) {
 
+                    if (form.disabled(element.id)) return true;
                     if (element.clickSound != null && !element.clickSound.isEmpty()) {
                         playSound(element.clickSound, element.clickPitch, element.clickVolume);
                     }
 
+                    if (form.click(element.id, actionHandler)) return true;
                     if (element.action != null && actionHandler != null) {
                         actionHandler.accept(element.action);
                     }
