@@ -60,6 +60,9 @@ public class ViciontGuisClient implements ClientModInitializer {
             }
         });
 
+        // Los overlays (bossbars custom incluidas) son del servidor: se limpian al salir
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(OverlayManager::clearAll));
+
         // Evento: Al entrar al mundo o servidor, simulamos la llegada de los overlays desde el plugin
 /*        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             client.execute(() -> {

@@ -5,6 +5,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Util;
 
 import java.util.List;
 
@@ -51,6 +52,11 @@ public class GuiElement {
     public final float clickVolume;
     public boolean wasHovered = false;
 
+    public final ProgressBarData progressBar;
+    // Progreso que se está dibujando ahora (interpola hacia progressBar.progress()). -1 = sin inicializar.
+    public float displayedProgress = -1f;
+    private long lastProgressTime = 0L;
+
     LivingEntity cachedEntity = null;
     boolean entityInitAttempted = false;
 
@@ -59,7 +65,8 @@ public class GuiElement {
                       String text, int textColor, float textScale, boolean textBold, String textAlign,
                       String entityId, String entityName, int entityScale,
                       List<OrderedText> richLines, int richColor, float richScale, boolean richOutline, float animSpeed,
-                      String hoverSound, float hoverPitch, float hoverVolume, String clickSound, float clickPitch, float clickVolume) {
+                      String hoverSound, float hoverPitch, float hoverVolume, String clickSound, float clickPitch, float clickVolume,
+                      ProgressBarData progressBar) {
         this.id = id;
         this.type = type;
         this.texture = texture;
@@ -98,6 +105,33 @@ public class GuiElement {
         this.clickSound = clickSound;
         this.clickPitch = clickPitch;
         this.clickVolume = clickVolume;
+        this.progressBar = progressBar;
+    }
+
+    /** Copia el estado visual (hover y progreso animado) de la versión anterior de este mismo elemento. */
+    public void inheritStateFrom(GuiElement old) {
+        this.wasHovered = old.wasHovered;
+        if (this.progressBar != null && old.progressBar != null && old.displayedProgress >= 0f) {
+            this.displayedProgress = old.displayedProgress;
+            this.lastProgressTime = old.lastProgressTime;
+        }
+    }
+
+    /** Avanza la animación de la barra y devuelve el progreso (0..1) a dibujar en este frame. */
+    public float updateDisplayedProgress() {
+        if (progressBar == null) return 0f;
+        float target = progressBar.progress();
+        long now = Util.getMeasuringTimeMs();
+
+        if (displayedProgress < 0f || progressBar.progressSpeed() <= 0f) {
+            displayedProgress = target;
+        } else {
+            float dt = Math.min((now - lastProgressTime) / 1000f, 0.25f);
+            displayedProgress += (target - displayedProgress) * Math.min(progressBar.progressSpeed() * dt, 1f);
+            if (Math.abs(target - displayedProgress) < 0.001f) displayedProgress = target;
+        }
+        lastProgressTime = now;
+        return displayedProgress;
     }
 
     public int getBaseX(int screenWidth) {

@@ -58,21 +58,31 @@ public final class OverlayManager {
 
     public static void addOverlay(String id, String target, GuiElementFactory.ParseResult parsed) {
         if ("hud".equals(target)) {
+            inheritState(hudOverlays.get(id), parsed);
             hudOverlays.put(id, parsed);
         } else if ("inventory".equals(target)) {
-            GuiElementFactory.ParseResult old = invOverlays.get(id);
-            if (old != null) {
-                for (GuiElement newEl : parsed.elements()) {
-                    for (GuiElement oldEl : old.elements()) {
-                        if (newEl.id.equals(oldEl.id) && oldEl.wasHovered) {
-                            newEl.wasHovered = true;
-                            break;
-                        }
-                    }
-                }
-            }
+            inheritState(invOverlays.get(id), parsed);
             invOverlays.put(id, parsed);
         }
+    }
+
+    // Mantiene hover y progreso animado entre updates, así las barras se deslizan en vez de saltar
+    private static void inheritState(GuiElementFactory.ParseResult old, GuiElementFactory.ParseResult parsed) {
+        if (old == null) return;
+        for (GuiElement newEl : parsed.elements()) {
+            for (GuiElement oldEl : old.elements()) {
+                if (newEl.id.equals(oldEl.id)) {
+                    newEl.inheritStateFrom(oldEl);
+                    break;
+                }
+            }
+        }
+    }
+
+    public static void clearAll() {
+        hudOverlays.clear();
+        invOverlays.clear();
+        animStates.clear();
     }
 
     public static boolean removeOverlay(String id) {
@@ -281,6 +291,7 @@ public final class OverlayManager {
             }
             case "text" -> GuiElementRenderer.renderText(context, client.textRenderer, element, virtualSw, virtualSh, shiftX, shiftY);
             case "rich_text" -> GuiElementRenderer.renderRichText(context, client.textRenderer, element, virtualSw, virtualSh, shiftX, shiftY);
+            case "progress_bar" -> GuiElementRenderer.renderProgressBar(context, element, virtualSw, virtualSh, shiftX, shiftY);
             case "invisible_button" -> {}
             default -> GuiElementRenderer.renderImage(context, element, virtualSw, virtualSh, shiftX, shiftY);
         }

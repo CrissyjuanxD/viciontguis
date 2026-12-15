@@ -69,7 +69,7 @@ public final class GuiElementFactory {
         String entityName = null;
         int entityScale = 30;
 
-        if (type.equals("item_slot") || type.equals("custom_button") || type.equals("image") || type.equals("entity")) {
+        if (type.equals("item_slot") || type.equals("custom_button") || type.equals("image") || type.equals("entity") || type.equals("progress_bar")) {
             if (obj.has("texture")) {
                 texture = Identifier.of(obj.get("texture").getAsString());
             }
@@ -158,6 +158,11 @@ public final class GuiElementFactory {
             }
         }
 
+        ProgressBarData progressBar = null;
+        if (type.equals("progress_bar")) {
+            progressBar = parseProgressBar(obj, width, height);
+        }
+
         String hoverSound = obj.has("hover_sound") ? obj.get("hover_sound").getAsString() : null;
         float hoverPitch = obj.has("hover_pitch") ? obj.get("hover_pitch").getAsFloat() : 1.0f;
         float hoverVolume = obj.has("hover_volume") ? obj.get("hover_volume").getAsFloat() : 1.0f;
@@ -170,8 +175,30 @@ public final class GuiElementFactory {
                 id, type, texture, mcItem, anchor, offsetX, offsetY, width, height, texWidth, texHeight,
                 isButton, tooltipLines, action, textContent, textColor, textScale, textBold, textAlign,
                 entityId, entityName, entityScale, richLines, richColor, richScale, richOutline, animSpeed,
-                hoverSound, hoverPitch, hoverVolume, clickSound, clickPitch, clickVolume
+                hoverSound, hoverPitch, hoverVolume, clickSound, clickPitch, clickVolume,
+                progressBar
         );
+    }
+
+    private static ProgressBarData parseProgressBar(JsonObject obj, int width, int height) {
+        Identifier progressTexture = obj.has("progress_texture") ? Identifier.of(obj.get("progress_texture").getAsString()) : null;
+
+        float progress = obj.has("progress") ? obj.get("progress").getAsFloat() : 0f;
+        if (Float.isNaN(progress)) progress = 0f;
+        progress = Math.max(0f, Math.min(1f, progress));
+
+        ProgressBarData.Direction direction = ProgressBarData.Direction.parse(
+                obj.has("direction") ? obj.get("direction").getAsString() : null);
+
+        int fillX = obj.has("fill_x") ? obj.get("fill_x").getAsInt() : 0;
+        int fillY = obj.has("fill_y") ? obj.get("fill_y").getAsInt() : 0;
+        int fillWidth = obj.has("fill_width") ? obj.get("fill_width").getAsInt() : width - fillX;
+        int fillHeight = obj.has("fill_height") ? obj.get("fill_height").getAsInt() : height - fillY;
+
+        float progressSpeed = obj.has("progress_speed") ? obj.get("progress_speed").getAsFloat() : 0f;
+
+        return new ProgressBarData(progressTexture, progress, direction, fillX, fillY,
+                Math.max(0, fillWidth), Math.max(0, fillHeight), progressSpeed);
     }
 
     private static List<Text> parseTooltip(JsonObject obj, ItemStack mcItem) {

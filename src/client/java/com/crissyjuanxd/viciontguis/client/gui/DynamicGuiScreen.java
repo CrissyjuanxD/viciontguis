@@ -13,7 +13,9 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 public class DynamicGuiScreen extends Screen {
@@ -95,16 +97,18 @@ public class DynamicGuiScreen extends Screen {
             GuiElementFactory.ParseResult result = GuiElementFactory.parse(guiData, this.textRenderer);
             this.background = result.background();
 
-            List<String> hoveredIds = new ArrayList<>();
+            Map<String, GuiElement> previous = new HashMap<>();
             for (GuiElement el : this.interactableElements) {
-                if (el.wasHovered) hoveredIds.add(el.id);
+                previous.put(el.id, el);
             }
 
             this.interactableElements.clear();
             this.interactableElements.addAll(result.elements());
 
+            // Conserva hover y progreso animado de las barras entre updates
             for (GuiElement el : this.interactableElements) {
-                if (hoveredIds.contains(el.id)) el.wasHovered = true;
+                GuiElement old = previous.get(el.id);
+                if (old != null) el.inheritStateFrom(old);
             }
         } catch (Exception e) {
             System.err.println("Error parseando el JSON en update: " + e.getMessage());
@@ -219,6 +223,7 @@ public class DynamicGuiScreen extends Screen {
                 }
                 case "text" -> GuiElementRenderer.renderText(context, this.textRenderer, element, virtualSw, virtualSh);
                 case "rich_text" -> GuiElementRenderer.renderRichText(context, this.textRenderer, element, virtualSw, virtualSh);
+                case "progress_bar" -> GuiElementRenderer.renderProgressBar(context, element, virtualSw, virtualSh);
                 case "invisible_button" -> {}
                 default -> GuiElementRenderer.renderImage(context, element, virtualSw, virtualSh);
             }

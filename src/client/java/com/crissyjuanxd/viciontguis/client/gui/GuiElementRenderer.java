@@ -6,6 +6,7 @@ import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
+import net.minecraft.text.TextColor;
 
 public final class GuiElementRenderer {
 
@@ -87,10 +88,13 @@ public final class GuiElementRenderer {
             int outlineColor = 0xFF000000;
 
             for (OrderedText line : element.richLines) {
-                context.drawText(textRenderer, line, -1, ly, outlineColor, false);
-                context.drawText(textRenderer, line, 1, ly, outlineColor, false);
-                context.drawText(textRenderer, line, 0, ly - 1, outlineColor, false);
-                context.drawText(textRenderer, line, 0, ly + 1, outlineColor, false);
+                // El color del estilo del texto pisa al color que se le pasa a drawText,
+                // así que el contorno se dibuja con una copia del texto forzada a negro.
+                OrderedText outline = recolor(line, outlineColor);
+                context.drawText(textRenderer, outline, -1, ly, outlineColor, false);
+                context.drawText(textRenderer, outline, 1, ly, outlineColor, false);
+                context.drawText(textRenderer, outline, 0, ly - 1, outlineColor, false);
+                context.drawText(textRenderer, outline, 0, ly + 1, outlineColor, false);
 
                 context.drawText(textRenderer, line, 0, ly, element.richColor, false);
                 ly += lineHeight;
@@ -105,6 +109,11 @@ public final class GuiElementRenderer {
         context.getMatrices().popMatrix();
     }
 
+    private static OrderedText recolor(OrderedText text, int argb) {
+        TextColor color = TextColor.fromRgb(argb & 0xFFFFFF);
+        return visitor -> text.accept((index, style, codePoint) -> visitor.accept(index, style.withColor(color), codePoint));
+    }
+
     public static void renderImage(DrawContext context, GuiElement element, int screenWidth, int screenHeight) {
         renderImage(context, element, screenWidth, screenHeight, 0, 0);
     }
@@ -114,5 +123,57 @@ public final class GuiElementRenderer {
         int rx = element.getRenderX(screenWidth, shiftX);
         int ry = element.getRenderY(screenHeight, shiftY);
         context.drawTexture(RenderPipelines.GUI_TEXTURED, element.texture, rx, ry, 0.0f, 0.0f, element.width, element.height, element.texWidth, element.texHeight);
+    }
+
+    public static void renderProgressBar(DrawContext context, GuiElement element, int screenWidth, int screenHeight) {
+        renderProgressBar(context, element, screenWidth, screenHeight, 0, 0);
+    }
+
+    public static void renderProgressBar(DrawContext context, GuiElement element, int screenWidth, int screenHeight, int shiftX, int shiftY) {
+        ProgressBarData bar = element.progressBar;
+        if (bar == null) return;
+
+        int rx = element.getRenderX(screenWidth, shiftX);
+        int ry = element.getRenderY(screenHeight, shiftY);
+
+        // Fondo (barra vacía) completo, igual que la bossbar vanilla
+        if (element.texture != null) {
+            context.drawTexture(RenderPipelines.GUI_TEXTURED, element.texture, rx, ry, 0.0f, 0.0f, element.width, element.height, element.texWidth, element.texHeight);
+        }
+
+        float progress = element.updateDisplayedProgress();
+        if (bar.progressTexture() == null || progress <= 0f) return;
+
+        int x = bar.fillX();
+        int y = bar.fillY();
+        int w = bar.fillWidth();
+        int h = bar.fillHeight();
+
+        // Recorte de la textura de progreso dentro del área de relleno
+        switch (bar.direction()) {
+            case LEFT_TO_RIGHT -> w = Math.round(bar.fillWidth() * progress);
+            case RIGHT_TO_LEFT -> {
+                w = Math.round(bar.fillWidth() * progress);
+                x = bar.fillX() + bar.fillWidth() - w;
+            }
+            case TOP_TO_BOTTOM -> h = Math.round(bar.fillHeight() * progress);
+            case BOTTOM_TO_TOP -> {
+                h = Math.round(bar.fillHeight() * progress);
+                y = bar.fillY() + bar.fillHeight() - h;
+            }
+            case CENTER_HORIZONTAL -> {
+                w = Math.round(bar.fillWidth() * progress);
+                x = bar.fillX() + (bar.fillWidth() - w) / 2;
+            }
+            case CENTER_VERTICAL -> {
+                h = Math.round(bar.fillHeight() * progress);
+                y = bar.fillY() + (bar.fillHeight() - h) / 2;
+            }
+        }
+
+        if (w <= 0 || h <= 0) return;
+
+        // Mismo mapeo UV que el fondo: solo se toma la sub-región (x, y, w, h) de la textura de progreso
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, bar.progressTexture(), rx + x, ry + y, (float) x, (float) y, w, h, element.texWidth, element.texHeight);
     }
 }
