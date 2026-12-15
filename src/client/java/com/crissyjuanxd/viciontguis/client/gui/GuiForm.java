@@ -22,6 +22,16 @@ final class GuiForm {
     private final Map<String, Integer> hoverColors = new LinkedHashMap<>();
     private final java.util.Set<String> disabled = new java.util.HashSet<>();
     private String focus;
+    private final Runnable editSound;
+
+    GuiForm(Runnable editSound) {
+        this.editSound = editSound;
+    }
+
+    // Solo las ediciones del jugador, nunca la carga del campo ni teclas rechazadas.
+    private void soundIfChanged(Field field, int previousLength) {
+        if (field.value.length() != previousLength) editSound.run();
+    }
 
     boolean disabled(String id) { return disabled.contains(id); }
 
@@ -131,7 +141,9 @@ final class GuiForm {
     boolean type(String text) {
         Field f = fields.get(focus);
         if (f == null) return false;
+        int previousLength = f.value.length();
         f.insert(text);
+        soundIfChanged(f, previousLength);
         return true;
     }
 
@@ -142,6 +154,7 @@ final class GuiForm {
         Field f = fields.get(b.field);
         if (f == null) return true;
         focus = b.field;
+        int previousLength = f.value.length();
         switch (b.edit) {
             case "submit" -> submit(f, send);
             case "backspace" -> f.erase(true);
@@ -149,6 +162,7 @@ final class GuiForm {
             case "reveal" -> f.visible = !f.visible;
             default -> f.insert(b.edit);
         }
+        soundIfChanged(f, previousLength);
         return true;
     }
 
@@ -168,6 +182,7 @@ final class GuiForm {
         }
         Field f = fields.get(focus);
         if (f == null || key == GLFW.GLFW_KEY_ESCAPE) return false;
+        int previousLength = f.value.length();
         switch (key) {
             case GLFW.GLFW_KEY_BACKSPACE -> f.erase(true);
             case GLFW.GLFW_KEY_DELETE -> f.erase(false);
@@ -177,6 +192,7 @@ final class GuiForm {
             case GLFW.GLFW_KEY_RIGHT -> { if (f.cursor < f.value.length()) f.cursor = f.value.offsetByCodePoints(f.cursor, 1); }
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> submit(f, send);
         }
+        soundIfChanged(f, previousLength);
         return true;
     }
 

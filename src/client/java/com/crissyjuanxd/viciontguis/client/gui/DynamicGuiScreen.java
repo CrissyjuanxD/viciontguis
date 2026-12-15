@@ -22,7 +22,7 @@ import java.util.function.Consumer;
 public class DynamicGuiScreen extends Screen {
 
     private String jsonPayload;
-    private final GuiForm form = new GuiForm();
+    private final GuiForm form = new GuiForm(() -> playSound("minecraft:block.note_block.hat", 2.0f, 0.8f));
     private final Consumer<String> actionHandler;
     private final List<GuiElement> interactableElements = new ArrayList<>();
 
