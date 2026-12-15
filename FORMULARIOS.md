@@ -24,3 +24,19 @@ Tab y Mayús+Tab cambian el foco. Las flechas, Inicio, Fin, Supr y Retroceso edi
 - Con GuiElementBuilder añade propiedades mediante `boton.build().addProperty("field", "clave")` antes de incluir el elemento en la pantalla.
 
 En 1.2.1, añade `"input_style":"metal"` a text_input para centrar el texto y usar el marco violeta con foco verde. Con `"invalid":true` el borde se ilumina en rojo durante 1,5 segundos al recibir el formulario.
+
+## Texturas de entrada desde ViciontGuis 1.2.2
+
+Los campos `text_input` usan `campo_texto.png`, `campo_texto_activo.png` y `campo_texto_error.png`. El estilo `metal` usa las variantes `cofre_campo`. Para sustituirlas, guarda los PNG en `assets/viciontguis/textures/gui/`. El mod incluye los originales. Las imágenes se ajustan al tamaño del campo, con referencia de 126 × 26 píxeles.
+
+Para personalizar solo un campo, añade estas propiedades a su JSON y coloca los archivos correspondientes en el paquete de recursos.
+
+```json
+{
+  "input_texture": "viciontguis:textures/gui/buscar.png",
+  "input_focus_texture": "viciontguis:textures/gui/buscar_activo.png",
+  "input_error_texture": "viciontguis:textures/gui/buscar_error.png"
+}
+```
+
+Con una textura personalizada de base, los estados omitidos usan esa misma imagen. El estado de error tiene prioridad durante 1,5 segundos tras recibir `"invalid": true`. El texto y el cursor se dibujan encima de los PNG.

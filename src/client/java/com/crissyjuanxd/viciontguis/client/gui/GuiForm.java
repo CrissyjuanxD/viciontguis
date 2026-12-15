@@ -1,6 +1,9 @@
 package com.crissyjuanxd.viciontguis.client.gui;
 
 import com.google.gson.JsonObject;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.util.Identifier;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.input.KeyInput;
@@ -30,7 +33,15 @@ final class GuiForm {
     }
     private record Binding(String field, String edit) {}
 
+    private static Identifier texture(JsonObject o, String key, Identifier fallback) {
+        if (!o.has(key)) return fallback;
+        Identifier id = Identifier.tryParse(string(o, key));
+        return id != null && MinecraftClient.getInstance().getResourceManager().getResource(id).isPresent()
+                ? id : fallback;
+    }
+
     private static final class Field {
+        final Identifier normal, focused, invalid;
         final String hint, action;
         final boolean digits, secret, metal;
         final long errorUntil;
@@ -41,6 +52,12 @@ final class GuiForm {
 
         Field(JsonObject o) {
             metal = "metal".equals(string(o, "input_style"));
+            String base = "viciontguis:textures/gui/" + (metal ? "cofre_campo" : "campo_texto");
+            Identifier standard = Identifier.of(base + ".png");
+            normal = texture(o, "input_texture", standard);
+            boolean custom = !normal.equals(standard);
+            focused = texture(o, "input_focus_texture", custom ? normal : Identifier.of(base + "_activo.png"));
+            invalid = texture(o, "input_error_texture", custom ? normal : Identifier.of(base + "_error.png"));
             errorUntil = flag(o, "invalid") ? Util.getMeasuringTimeMs() + 1500L : Long.MIN_VALUE;
             hint = string(o, "placeholder");
             action = string(o, "action");
@@ -169,14 +186,11 @@ final class GuiForm {
         int x = e.getRenderX(sw, 0), y = e.getRenderY(sh, 0);
         boolean active = e.id.equals(focus);
         boolean metal = f.metal && e.width >= 24 && e.height >= 18;
-        int accent = !metal ? 0xFF62EAD1 : Util.getMeasuringTimeMs() < f.errorUntil
-                ? 0xFFFF4B61 : active ? 0xFF97ED53 : 0xFF9750D0;
-        if (metal) {
-            metalFrame(ctx, x, y, e.width, e.height, accent);
-        } else {
-            ctx.fill(x, y, x + e.width, y + e.height, 0xEE101927);
-            ctx.fill(x, y + e.height - 2, x + e.width, y + e.height, active ? accent : 0xFF587188);
-        }
+        boolean error = Util.getMeasuringTimeMs() < f.errorUntil;
+        int accent = error ? 0xFFFF4B61 : metal ? 0xFF97ED53 : 0xFFEEEEEE;
+        Identifier background = error ? f.invalid : active ? f.focused : f.normal;
+        ctx.drawTexture(RenderPipelines.GUI_TEXTURED, background, x, y, 0f, 0f,
+                e.width, e.height, e.width, e.height);
         String value = f.value;
         int cursor = f.cursor;
         if (f.secret && !f.visible) {
@@ -188,30 +202,12 @@ final class GuiForm {
         String left = font.trimToWidth(value.substring(0, cursor), width, true);
         String text = font.trimToWidth(left + value.substring(cursor), width);
         int top = y + (e.height - 8) / 2;
-        if (value.isEmpty()) ctx.drawTextWithShadow(font, font.trimToWidth(f.hint, width), x + padding, top, metal ? 0xFFC6B8D7 : 0xFF94AFBC);
+        if (value.isEmpty()) ctx.drawTextWithShadow(font, font.trimToWidth(f.hint, width), x + padding, top, metal ? 0xFFC6B8D7 : 0xFFAAAAAA);
         int start = metal ? x + (e.width - font.getWidth(text)) / 2 : x + padding;
         if (!value.isEmpty()) ctx.drawTextWithShadow(font, text, start, top, metal ? 0xFFF1E4FF : 0xFFFFFFFF);
         if (active && Util.getMeasuringTimeMs() % 1000 < 550) {
             int caret = (value.isEmpty() ? x + padding : start) - 1 + font.getWidth(left);
             ctx.fill(caret, top - 1, caret + 1, top + 9, accent);
-        }
-    }
-
-    private static void metalFrame(DrawContext ctx, int x, int y, int w, int h, int accent) {
-        int r = x + w, b = y + h;
-        ctx.fill(x + 2, y, r - 2, b, 0xFF494550);
-        ctx.fill(x, y + 2, r, b - 2, 0xFF494550);
-        ctx.fill(x + 3, y, r - 3, y + 1, 0xFF88828E);
-        ctx.fill(x + 3, b - 1, r - 3, b, 0xFF29262F);
-        ctx.fill(x + 2, y + 2, r - 2, b - 2, accent);
-        ctx.fill(x + 3, y + 3, r - 3, b - 3, 0xFF121116);
-        for (int side = 0; side < 2; side++) {
-            int edge = side == 0 ? x : r - 4;
-            int tip = side == 0 ? x : r - 8;
-            ctx.fill(edge, y + 4, edge + 4, b - 4, 0xFF32213F);
-            ctx.fill(tip, y + 2, tip + 8, y + 4, 0xFFAE58EE);
-            ctx.fill(tip, b - 4, tip + 8, b - 2, 0xFFAE58EE);
-            ctx.fill(edge, y + h / 2 - 2, edge + 4, y + h / 2 + 2, accent);
         }
     }
 }
