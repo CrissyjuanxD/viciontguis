@@ -22,3 +22,5 @@ Tab y Mayús+Tab cambian el foco. Las flechas, Inicio, Fin, Supr y Retroceso edi
 - Usa `"hover_color":872415231` para superponer blanco translúcido al pasar el cursor (entero ARGB) o `"disabled":true` para desactivar un botón.
 - En una casilla de objeto, `"item_model":"minecraft:gancho"` selecciona el modelo del paquete de recursos. Mantén el identificador del objeto base.
 - Con GuiElementBuilder añade propiedades mediante `boton.build().addProperty("field", "clave")` antes de incluir el elemento en la pantalla.
+
+En 1.2.1, añade `"input_style":"metal"` a text_input para centrar el texto y usar el marco violeta con foco verde. Con `"invalid":true` el borde se ilumina en rojo durante 1,5 segundos al recibir el formulario.
