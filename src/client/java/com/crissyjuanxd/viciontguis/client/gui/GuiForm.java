@@ -16,10 +16,9 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /** Local editing for screen inputs. Only an explicit submit sends a value. */
-final class GuiForm {
+public final class GuiForm {
     private final Map<String, Field> fields = new LinkedHashMap<>();
     private final Map<String, Binding> buttons = new LinkedHashMap<>();
-    private final Map<String, Integer> hoverColors = new LinkedHashMap<>();
     private final java.util.Set<String> disabled = new java.util.HashSet<>();
     private String focus;
     private final Runnable editSound;
@@ -35,12 +34,15 @@ final class GuiForm {
 
     boolean disabled(String id) { return disabled.contains(id); }
 
-    void decorate(GuiElement e, DrawContext ctx, int sw, int sh, boolean hovered) {
-        int color = disabled(e.id) ? 0x88101010 : hovered ? hoverColors.getOrDefault(e.id, 0) : 0;
-        if (color == 0) return;
-        int x = e.getRenderX(sw, 0), y = e.getRenderY(sh, 0);
-        ctx.fill(x, y, x + e.width, y + e.height, color);
+    boolean empty() { return fields.isEmpty(); }
+
+    /** Lo escrito en un campo, para mandarlo junto con un clic. */
+    Map<String, String> values() {
+        Map<String, String> map = new LinkedHashMap<>();
+        fields.forEach((id, f) -> map.put(id, f.value));
+        return map;
     }
+
     private record Binding(String field, String edit) {}
 
     private static Identifier texture(JsonObject o, String key, Identifier fallback) {
@@ -111,13 +113,11 @@ final class GuiForm {
         var old = new LinkedHashMap<>(fields);
         fields.clear();
         buttons.clear();
-        hoverColors.clear();
         disabled.clear();
         if (!gui.has("elements")) return;
         for (var json : gui.getAsJsonArray("elements")) {
             var o = json.getAsJsonObject();
             String id = string(o, "id");
-            if (o.has("hover_color")) hoverColors.put(id, o.get("hover_color").getAsInt());
             if (flag(o, "disabled")) {
                 disabled.add(id);
                 if ("text_input".equals(string(o, "type"))) continue;
@@ -136,6 +136,14 @@ final class GuiForm {
             }
         }
         if (!fields.containsKey(focus)) focus = null;
+    }
+
+    /** Se queda con lo que ya estaba escrito en la versión anterior de la gui. */
+    void adopt(GuiForm old, JsonObject gui) {
+        fields.clear();
+        fields.putAll(old.fields);
+        focus = old.focus;
+        load(gui);
     }
 
     boolean type(String text) {
@@ -196,17 +204,17 @@ final class GuiForm {
         return true;
     }
 
-    void render(GuiElement e, DrawContext ctx, TextRenderer font, int sw, int sh) {
+    void render(GuiElement e, DrawContext ctx, TextRenderer font) {
         Field f = fields.get(e.id);
         if (f == null) return;
-        int x = e.getRenderX(sw, 0), y = e.getRenderY(sh, 0);
+        int x = Math.round(e.rx), y = Math.round(e.ry), w = Math.round(e.rw), h = Math.round(e.rh);
         boolean active = e.id.equals(focus);
-        boolean metal = f.metal && e.width >= 24 && e.height >= 18;
+        boolean metal = f.metal && w >= 24 && h >= 18;
         boolean error = Util.getMeasuringTimeMs() < f.errorUntil;
         int accent = error ? 0xFFFF4B61 : metal ? 0xFF97ED53 : 0xFFEEEEEE;
         Identifier background = error ? f.invalid : active ? f.focused : f.normal;
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, background, x, y, 0f, 0f,
-                e.width, e.height, e.width, e.height);
+                w, h, w, h);
         String value = f.value;
         int cursor = f.cursor;
         if (f.secret && !f.visible) {
@@ -214,12 +222,12 @@ final class GuiForm {
             value = "●".repeat(value.codePointCount(0, value.length()));
         }
         int padding = metal ? 10 : 6;
-        int width = Math.max(1, e.width - 2 * padding);
+        int width = Math.max(1, w - 2 * padding);
         String left = font.trimToWidth(value.substring(0, cursor), width, true);
         String text = font.trimToWidth(left + value.substring(cursor), width);
-        int top = y + (e.height - 8) / 2;
+        int top = y + (h - 8) / 2;
         if (value.isEmpty()) ctx.drawTextWithShadow(font, font.trimToWidth(f.hint, width), x + padding, top, metal ? 0xFFC6B8D7 : 0xFFAAAAAA);
-        int start = metal ? x + (e.width - font.getWidth(text)) / 2 : x + padding;
+        int start = metal ? x + (w - font.getWidth(text)) / 2 : x + padding;
         if (!value.isEmpty()) ctx.drawTextWithShadow(font, text, start, top, metal ? 0xFFF1E4FF : 0xFFFFFFFF);
         if (active && Util.getMeasuringTimeMs() % 1000 < 550) {
             int caret = (value.isEmpty() ? x + padding : start) - 1 + font.getWidth(left);

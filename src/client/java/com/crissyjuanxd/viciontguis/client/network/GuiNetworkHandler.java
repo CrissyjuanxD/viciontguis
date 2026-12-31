@@ -1,7 +1,7 @@
 package com.crissyjuanxd.viciontguis.client.network;
 
 import com.crissyjuanxd.viciontguis.client.gui.DynamicGuiScreen;
-import com.crissyjuanxd.viciontguis.client.gui.GuiElementFactory;
+import com.crissyjuanxd.viciontguis.client.gui.GuiView;
 import com.crissyjuanxd.viciontguis.client.gui.OverlayManager;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -23,26 +23,29 @@ public final class GuiNetworkHandler {
             MinecraftClient client = context.client();
             client.execute(() -> handle(payload, client));
         });
+        SyncNetwork.register();
     }
 
     private static void handle(GuiPayload payload, MinecraftClient client) {
         switch (payload.action()) {
             case OPEN, UPDATE -> {
-                JsonObject guiData = JsonParser.parseString(payload.json()).getAsJsonObject();
-                String target = guiData.has("target") ? guiData.get("target").getAsString() : "screen";
-
-                if ("hud".equals(target) || "inventory".equals(target)) {
-                    GuiElementFactory.ParseResult result = GuiElementFactory.parse(guiData, client.textRenderer);
-                    OverlayManager.addOverlay(payload.guiId(), target, result);
+                GuiView view;
+                try {
+                    view = new GuiView(payload.guiId(), JsonParser.parseString(payload.json()).getAsJsonObject());
+                } catch (RuntimeException e) {
+                    System.err.println("ViciontGuis: no se pudo leer la gui '" + payload.guiId() + "': " + e);
+                    return;
+                }
+                if (!view.target.equals("screen")) {
+                    OverlayManager.add(view);
+                } else if (payload.action() == GuiPayload.Action.UPDATE
+                        && payload.guiId().equals(currentOpenGuiId)
+                        && client.currentScreen instanceof DynamicGuiScreen currentScreen) {
+                    currentScreen.update(view);
                 } else {
-                    if (payload.action() == GuiPayload.Action.UPDATE
-                            && payload.guiId().equals(currentOpenGuiId)
-                            && client.currentScreen instanceof DynamicGuiScreen currentScreen) {
-                        currentScreen.updateData(payload.json());
-                    } else {
-                        currentOpenGuiId = payload.guiId();
-                        client.setScreen(new DynamicGuiScreen(payload.json(), action -> sendAction(payload.guiId(), action)));
-                    }
+                    if (client.currentScreen instanceof DynamicGuiScreen before && before.view().id.equals(view.id)) before.silence();
+                    client.setScreen(new DynamicGuiScreen(view));
+                    currentOpenGuiId = payload.guiId();
                 }
             }
             case CLOSE, DELETE -> {
@@ -54,6 +57,14 @@ public final class GuiNetworkHandler {
                 }
             }
         }
+    }
+
+    /** El jugador dejó de ver una gui: el plugin se entera para poder avisar a quien la abrió. */
+    public static void closed(String guiId) {
+        if (guiId.equals(currentOpenGuiId)) currentOpenGuiId = null;
+        JsonObject o = new JsonObject();
+        o.addProperty("gui", guiId);
+        SyncNetwork.send("closed", o);
     }
 
     public static void sendAction(String action) {

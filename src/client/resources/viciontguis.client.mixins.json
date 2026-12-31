@@ -3,8 +3,20 @@
 	"package": "com.crissyjuanxd.viciontguis.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
+		"BossBarHudAccessor",
+		"DrawContextInvoker",
+		"GameMenuScreenMixin",
+		"GuiRendererMixin",
+		"HandledScreenFrontMixin",
 		"HandledScreenMixin",
-		"SoundOptionsScreenMixin"
+		"HandledScreensMixin",
+		"ItemStateMixin",
+		"KeyboardMixin",
+		"MinecraftClientMixin",
+		"ScreenFrontMixin",
+		"SlotAccessor",
+		"SoundOptionsScreenMixin",
+		"TextureManagerAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

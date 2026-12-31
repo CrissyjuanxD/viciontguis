@@ -1,131 +1,125 @@
 package com.crissyjuanxd.viciontguis.client.gui;
 
-import com.crissyjuanxd.viciontguis.client.ViciontGuisClient;
+import com.crissyjuanxd.viciontguis.client.gui.engine.Json;
 import com.crissyjuanxd.viciontguis.client.mixin.HandledScreenMixin;
-import com.crissyjuanxd.viciontguis.client.network.GuiNetworkHandler;
+import com.google.gson.JsonObject;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 
+/** Las guis que van encima de algo: del juego (HUD) o de otra pantalla, como el inventario o un cofre. */
 public final class OverlayManager {
-    private static final Map<String, GuiElementFactory.ParseResult> hudOverlays = new ConcurrentHashMap<>();
-    private static final Map<String, GuiElementFactory.ParseResult> invOverlays = new ConcurrentHashMap<>();
-
-    private static final Map<String, AnimState> animStates = new ConcurrentHashMap<>();
-    private static class AnimState {
-        float x, y;
-        long lastTime;
-    }
-
-    private static long lastHoverSoundTime = 0;
+    private static final Map<String, GuiView> VIEWS = new HashMap<>();
+    /** Ordenadas para dibujar; las de "order" más alto quedan encima. */
+    private static List<GuiView> sorted = List.of();
+    /** Las que ya se quitaron pero todavía están terminando su animación de salida. */
+    private static final List<GuiView> LEAVING = new ArrayList<>();
+    /** Diseños de los inventarios custom, por su id. */
+    private static final Map<String, JsonObject> LAYOUTS = new HashMap<>();
+    private static final Set<String> HIDDEN_HUD = new HashSet<>();
 
     private static boolean checkedCinematic = false;
     private static Field cinematicPlayingField = null;
+    private static boolean frontDrawn, taken;
+    /** El editor oculta las de verdad mientras se edita. */
+    public static boolean paused;
+
+    private OverlayManager() {}
 
     public static void init() {
         HudRenderCallback.EVENT.register(OverlayManager::renderHud);
-        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
-            if (screen instanceof InventoryScreen) {
-                ScreenEvents.afterRender(screen).register(OverlayManager::renderInventory);
-                ScreenMouseEvents.beforeMouseClick(screen).register(OverlayManager::handleInventoryClick);
-            }
+        ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            if (GameScreens.keys(screen).isEmpty()) return;
+            ScreenEvents.beforeRender(screen).register((s, c, mx, my, d) -> frontDrawn = false);
+            ScreenEvents.afterBackground(screen).register((s, c, mx, my, d) -> renderOver(s, c, mx, my, false));
+            ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> !(taken = click(s, click)));
+            ScreenMouseEvents.allowMouseScroll(screen).register((s, x, y, dx, dy) -> !wheel(s, x, y, dx, dy));
+            // Al soltar, el juego tiraría al suelo el item del cursor: si el clic fue nuestro, soltar también
+            ScreenMouseEvents.allowMouseRelease(screen).register((s, click) -> {
+                boolean ours = taken;
+                taken = false;
+                return !ours;
+            });
         });
     }
 
-    private static float getFixedScaleModifier() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        float guiScale = (float) client.getWindow().getScaleFactor();
-        int screenHeightPx = client.getWindow().getFramebufferHeight();
-        float resolutionScale = screenHeightPx / 1080.0f;
-        return (1.0f / guiScale) * (resolutionScale * 3.2f);
+    public static void add(GuiView view) {
+        GuiView old = VIEWS.put(view.id, view);
+        if (old != null && !view.restarts(old)) view.inherit(old);
+        else {
+            LEAVING.removeIf(v -> v.id.equals(view.id));
+            view.playOpenSound();
+        }
+        sort();
     }
 
-    public static void addOverlay(String id, String target, GuiElementFactory.ParseResult parsed) {
-        if ("hud".equals(target)) {
-            inheritState(hudOverlays.get(id), parsed);
-            hudOverlays.put(id, parsed);
-        } else if ("inventory".equals(target)) {
-            inheritState(invOverlays.get(id), parsed);
-            invOverlays.put(id, parsed);
-        }
+    /** Quita las que ya cumplieron su tiempo. */
+    public static void tick() {
+        long now = Util.getMeasuringTimeMs();
+        for (GuiView v : sorted) if (v.over(now)) removeOverlay(v.id);
     }
 
-    // Mantiene hover y progreso animado entre updates, así las barras se deslizan en vez de saltar
-    private static void inheritState(GuiElementFactory.ParseResult old, GuiElementFactory.ParseResult parsed) {
-        if (old == null) return;
-        for (GuiElement newEl : parsed.elements()) {
-            for (GuiElement oldEl : old.elements()) {
-                if (newEl.id.equals(oldEl.id)) {
-                    newEl.inheritStateFrom(oldEl);
-                    break;
-                }
-            }
-        }
+    private static void sort() {
+        List<GuiView> list = new ArrayList<>(VIEWS.values());
+        list.sort(Comparator.<GuiView>comparingInt(v -> Json.integer(v.json, "order", 0)).thenComparing(v -> v.id));
+        sorted = list;
+        HIDDEN_HUD.clear();
+        for (GuiView v : list) HIDDEN_HUD.addAll(Json.strings(v.json, "hide_hud"));
     }
 
     public static void clearAll() {
-        hudOverlays.clear();
-        invOverlays.clear();
-        animStates.clear();
+        VIEWS.clear();
+        LEAVING.clear();
+        LAYOUTS.clear();
+        sort();
     }
 
     public static boolean removeOverlay(String id) {
-        animStates.keySet().removeIf(k -> k.startsWith(id + "_"));
-        return hudOverlays.remove(id) != null || invOverlays.remove(id) != null;
+        GuiView v = VIEWS.remove(id);
+        if (v == null) return false;
+        sort();
+        if (v.exitTime() > 0) {
+            v.close();
+            LEAVING.add(v);
+        }
+        return true;
     }
 
-    private static void processAnimations(String overlayId, GuiElement element) {
-        long now = Util.getMeasuringTimeMs();
-        String key = overlayId + "_" + element.id;
+    public static GuiView get(String id) { return VIEWS.get(id); }
 
-        AnimState state = animStates.computeIfAbsent(key, k -> {
-            AnimState s = new AnimState();
-            s.x = element.targetOffsetX;
-            s.y = element.targetOffsetY;
-            s.lastTime = now;
-            return s;
-        });
-
-        float dt = (now - state.lastTime) / 1000f;
-        state.lastTime = now;
-
-        if (element.animSpeed > 0) {
-            state.x += (element.targetOffsetX - state.x) * element.animSpeed * dt;
-            state.y += (element.targetOffsetY - state.y) * element.animSpeed * dt;
-
-            if (Math.abs(element.targetOffsetX - state.x) < 0.5f) state.x = element.targetOffsetX;
-            if (Math.abs(element.targetOffsetY - state.y) < 0.5f) state.y = element.targetOffsetY;
-        } else {
-            state.x = element.targetOffsetX;
-            state.y = element.targetOffsetY;
-        }
-
-        element.offsetX = (int) state.x;
-        element.offsetY = (int) state.y;
+    public static void layout(String id, JsonObject gui) {
+        if (gui == null) LAYOUTS.remove(id);
+        else LAYOUTS.put(id, gui);
     }
 
-    private static void playSound(String soundId, float pitch, float volume) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (soundId != null && !soundId.isEmpty()) {
-            float finalVolume = volume * ViciontGuisClient.MENU_VOLUME;
-            client.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.ui(SoundEvent.of(Identifier.of(soundId)), pitch, finalVolume));
-        }
+    public static JsonObject layout(String id) { return LAYOUTS.get(id); }
+
+    /** El diseño que reemplaza a una pantalla del juego, o null. */
+    public static Map.Entry<String, JsonObject> replacement(Screen screen) {
+        for (Map.Entry<String, JsonObject> e : LAYOUTS.entrySet())
+            if (!Json.strings(e.getValue(), "replace").isEmpty() && GameScreens.matches(screen, Json.strings(e.getValue(), "replace"), e.getValue())) return e;
+        return null;
+    }
+
+    /** Partes del HUD del juego que alguna gui pidió ocultar. */
+    public static boolean hudHidden(String part) {
+        return !HIDDEN_HUD.isEmpty() && !paused && HIDDEN_HUD.contains(part);
     }
 
     private static boolean isCinematicPlaying() {
@@ -147,190 +141,110 @@ public final class OverlayManager {
     }
 
     private static void renderHud(DrawContext context, RenderTickCounter tickCounter) {
-        if (MinecraftClient.getInstance().options.hudHidden || hudOverlays.isEmpty() || isCinematicPlaying()) return;
-
-        int sw = context.getScaledWindowWidth();
-        int sh = context.getScaledWindowHeight();
-
-        for (Map.Entry<String, GuiElementFactory.ParseResult> entry : hudOverlays.entrySet()) {
-            GuiElementFactory.ParseResult overlay = entry.getValue();
-
-            context.getMatrices().pushMatrix();
-            int virtualSw = sw;
-            int virtualSh = sh;
-            float scaleMod = 1.0f;
-
-            if (overlay.fixedScale()) {
-                scaleMod = getFixedScaleModifier();
-                virtualSw = (int) (sw / scaleMod);
-                virtualSh = (int) (sh / scaleMod);
-
-                context.getMatrices().translate(sw / 2f, sh / 2f);
-                context.getMatrices().scale(scaleMod, scaleMod);
-                context.getMatrices().translate(-virtualSw / 2f, -virtualSh / 2f);
-            }
-
-            renderOverlayBackground(context, overlay, 0, 0, virtualSw, virtualSh);
-            for (GuiElement element : overlay.elements()) {
-                processAnimations(entry.getKey(), element);
-                renderElement(context, element, 0, 0, false, false, sw, sh, virtualSw, virtualSh, scaleMod);
-            }
-            context.getMatrices().popMatrix();
-        }
-    }
-
-    private static void renderInventory(Screen screen, DrawContext context, int mouseX, int mouseY, float tickDelta) {
-        if (invOverlays.isEmpty()) return;
-
-        int shiftX = 0, shiftY = 0;
-        if (screen instanceof HandledScreen<?> handled) {
-            HandledScreenMixin accessor = (HandledScreenMixin) handled;
-            shiftX = (accessor.getX() + accessor.getBackgroundWidth() / 2) - (screen.width / 2);
-            shiftY = (accessor.getY() + accessor.getBackgroundHeight() / 2) - (screen.height / 2);
-        }
-
-        GuiElement hoveredElement = null;
-        for (Map.Entry<String, GuiElementFactory.ParseResult> entry : invOverlays.entrySet()) {
-            GuiElementFactory.ParseResult overlay = entry.getValue();
-
-            context.getMatrices().pushMatrix();
-            float scaleMod = 1.0f;
-            int virtualSw = screen.width;
-            int virtualSh = screen.height;
-
-            if (overlay.fixedScale()) {
-                scaleMod = getFixedScaleModifier();
-                virtualSw = (int) (screen.width / scaleMod);
-                virtualSh = (int) (screen.height / scaleMod);
-
-                context.getMatrices().translate(screen.width / 2f, screen.height / 2f);
-                context.getMatrices().scale(scaleMod, scaleMod);
-                context.getMatrices().translate(-virtualSw / 2f, -virtualSh / 2f);
-            }
-
-            int adjMouseX = overlay.fixedScale() ? (int) (virtualSw / 2f + (mouseX - screen.width / 2f) / scaleMod) : mouseX;
-            int adjMouseY = overlay.fixedScale() ? (int) (virtualSh / 2f + (mouseY - screen.height / 2f) / scaleMod) : mouseY;
-
-            renderOverlayBackground(context, overlay, shiftX, shiftY, virtualSw, virtualSh);
-            for (GuiElement element : overlay.elements()) {
-                processAnimations(entry.getKey(), element);
-
-                boolean isHovered = element.isHovered(adjMouseX, adjMouseY, virtualSw, virtualSh, shiftX, shiftY);
-                if (isHovered && element.isButton) hoveredElement = element;
-
-                if (isHovered && !element.type.equals("invisible_button")) {
-                    if (!element.wasHovered) {
-                        if (element.hoverSound != null && !element.hoverSound.isEmpty()) {
-                            long now = Util.getMeasuringTimeMs();
-                            if (now - lastHoverSoundTime > 60) {
-                                playSound(element.hoverSound, element.hoverPitch, element.hoverVolume);
-                                lastHoverSoundTime = now;
-                            }
-                        }
-                        element.wasHovered = true;
-                    }
-                } else {
-                    element.wasHovered = false;
-                }
-
-                renderElement(context, element, shiftX, shiftY, isHovered, true, screen.width, screen.height, virtualSw, virtualSh, scaleMod);
-            }
-            context.getMatrices().popMatrix();
-        }
-
-        if (hoveredElement != null && !hoveredElement.tooltipLines.isEmpty()) {
-            List<net.minecraft.text.OrderedText> wrappedTooltip = new ArrayList<>();
-            net.minecraft.client.font.TextRenderer textRenderer = MinecraftClient.getInstance().textRenderer;
-            for (net.minecraft.text.Text line : hoveredElement.tooltipLines) {
-                if (line.getString().isEmpty()) {
-                    wrappedTooltip.add(net.minecraft.text.OrderedText.EMPTY);
-                } else {
-                    wrappedTooltip.addAll(textRenderer.wrapLines(line, 1000));
-                }
-            }
-            // Tooltip directo
-            context.drawOrderedTooltip(textRenderer, wrappedTooltip, mouseX, mouseY);
-        }
-    }
-
-    private static void renderOverlayBackground(DrawContext context, GuiElementFactory.ParseResult overlay, int shiftX, int shiftY, int virtualSw, int virtualSh) {
-        if (overlay.background() == null) return;
-        int bgX = (virtualSw / 2) + shiftX - (overlay.background().width() / 2);
-        int bgY = (virtualSh / 2) + shiftY - (overlay.background().height() / 2);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, overlay.background().texture(), bgX, bgY, 0.0f, 0.0f, overlay.background().width(), overlay.background().height(), overlay.background().texWidth(), overlay.background().texHeight());
-    }
-
-    private static void renderElement(DrawContext context, GuiElement element, int shiftX, int shiftY, boolean isHovered, boolean isInventory, int physSw, int physSh, int virtualSw, int virtualSh, float scaleMod) {
+        LEAVING.removeIf(GuiView::finished);
+        if (sorted.isEmpty() && LEAVING.isEmpty()) return;
+        pile();
         MinecraftClient client = MinecraftClient.getInstance();
+        if (paused || client.options.hudHidden || isCinematicPlaying()) return;
+        int w = context.getScaledWindowWidth(), h = context.getScaledWindowHeight();
+        for (GuiView v : LEAVING) if (v.target.equals("hud")) hud(context, client, v, w, h);
+        for (GuiView v : sorted) if (v.target.equals("hud")) hud(context, client, v, w, h);
+    }
 
-        if (isHovered && isInventory && element.isButton && !element.type.equals("item_slot") && !element.type.equals("entity")) {
-            context.fill(element.getRenderX(virtualSw, shiftX), element.getRenderY(virtualSh, shiftY),
-                    element.getRenderX(virtualSw, shiftX) + element.width, element.getRenderY(virtualSh, shiftY) + element.height, 0x40000000);
-        }
-
-        switch (element.type) {
-            case "item_slot" -> GuiElementRenderer.renderItemSlot(context, element, virtualSw, virtualSh, isHovered, shiftX, shiftY);
-            case "entity" -> {
-                // Dibuja la textura en el espacio virtual activo
-                if (element.texture != null) {
-                    context.drawTexture(RenderPipelines.GUI_TEXTURED, element.texture, element.getRenderX(virtualSw, shiftX), element.getRenderY(virtualSh, shiftY), 0.0f, 0.0f, element.width, element.height, element.texWidth, element.texHeight);
-                }
-
-                // Sale temporalmente de la escala virtual para coordenadas absolutas
-                context.getMatrices().popMatrix();
-
-                EntityRenderHandler.render(context, element, client, physSw, physSh, virtualSw, virtualSh, scaleMod, -1, -1, shiftX, shiftY);
-
-                // Vuelve a aplicar la escala virtual
-                context.getMatrices().pushMatrix();
-                if (scaleMod != 1.0f) {
-                    context.getMatrices().translate(physSw / 2f, physSh / 2f);
-                    context.getMatrices().scale(scaleMod, scaleMod);
-                    context.getMatrices().translate(-virtualSw / 2f, -virtualSh / 2f);
-                }
-            }
-            case "text" -> GuiElementRenderer.renderText(context, client.textRenderer, element, virtualSw, virtualSh, shiftX, shiftY);
-            case "rich_text" -> GuiElementRenderer.renderRichText(context, client.textRenderer, element, virtualSw, virtualSh, shiftX, shiftY);
-            case "progress_bar" -> GuiElementRenderer.renderProgressBar(context, element, virtualSw, virtualSh, shiftX, shiftY);
-            case "invisible_button" -> {}
-            default -> GuiElementRenderer.renderImage(context, element, virtualSw, virtualSh, shiftX, shiftY);
+    /** Le dice a cada una cuánto ocupan las que salieron antes que ella en su misma pila. */
+    private static void pile() {
+        List<GuiView> order = null;
+        for (GuiView v : sorted) if (v.stack != null && v.shown) (order == null ? order = new ArrayList<>() : order).add(v);
+        if (order == null) return;
+        order.sort(Comparator.comparingLong(v -> v.openedAt));
+        Map<String, Float> taken = new HashMap<>();
+        for (GuiView v : order) {
+            v.stackTarget = taken.getOrDefault(v.stack, 0f);
+            taken.put(v.stack, v.stackTarget + v.stackHeight);
         }
     }
 
-    private static boolean handleInventoryClick(Screen screen, net.minecraft.client.gui.Click click) {
-        double mouseX = click.x();
-        double mouseY = click.y();
-        int button = click.button();
-        if (button != 0 || invOverlays.isEmpty()) return true;
-        int shiftX = 0, shiftY = 0;
-        if (screen instanceof HandledScreen<?> handled) {
-            HandledScreenMixin accessor = (HandledScreenMixin) handled;
-            shiftX = (accessor.getX() + accessor.getBackgroundWidth() / 2) - (screen.width / 2);
-            shiftY = (accessor.getY() + accessor.getBackgroundHeight() / 2) - (screen.height / 2);
+    private static void hud(DrawContext c, MinecraftClient client, GuiView v, int w, int h) {
+        v.frame(w, h, null);
+        v.render(c, client.textRenderer, -1, -1, false);
+    }
+
+    /** x, y, ancho y alto de lo que ocupa la pantalla del juego. */
+    static float[] container(Screen screen) {
+        if (!(screen instanceof HandledScreen<?> handled)) return null;
+        if (screen instanceof ContainerGuiScreen own && own.area() != null) return own.area();
+        HandledScreenMixin a = (HandledScreenMixin) handled;
+        return new float[]{a.getX(), a.getY(), a.getBackgroundWidth(), a.getBackgroundHeight()};
+    }
+
+    private static boolean over(GuiView v, Screen screen) {
+        if (v.target.equals("inventory")) return GameScreens.keys(screen).contains("inventory");
+        return v.target.equals("over") && GameScreens.matches(screen, Json.strings(v.json, "screens"), v.json);
+    }
+
+    /** Justo antes del item que lleva el cursor y de los textos: así una gui de encima no los tapa. */
+    public static void renderFront(Screen screen, DrawContext c, int mouseX, int mouseY) {
+        if (frontDrawn || GameScreens.keys(screen).isEmpty()) return;
+        frontDrawn = true;
+        renderOver(screen, c, mouseX, mouseY, true);
+    }
+
+    private static void renderOver(Screen screen, DrawContext c, int mouseX, int mouseY, boolean front) {
+        if (paused || sorted.isEmpty() && LEAVING.isEmpty()) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        float[] container = container(screen);
+        if (front) c.createNewRootLayer();
+        for (GuiView v : LEAVING) if (over(v, screen) && isFront(v) == front) {
+            v.frame(screen.width, screen.height, container);
+            v.render(c, client.textRenderer, mouseX, mouseY, false);
         }
-
-        for (Map.Entry<String, GuiElementFactory.ParseResult> entry : invOverlays.entrySet()) {
-            GuiElementFactory.ParseResult overlay = entry.getValue();
-
-            float scaleMod = overlay.fixedScale() ? getFixedScaleModifier() : 1.0f;
-            int virtualSw = overlay.fixedScale() ? (int) (screen.width / scaleMod) : screen.width;
-            int virtualSh = overlay.fixedScale() ? (int) (screen.height / scaleMod) : screen.height;
-
-            int adjMouseX = overlay.fixedScale() ? (int) (virtualSw / 2f + (mouseX - screen.width / 2f) / scaleMod) : (int) mouseX;
-            int adjMouseY = overlay.fixedScale() ? (int) (virtualSh / 2f + (mouseY - screen.height / 2f) / scaleMod) : (int) mouseY;
-
-            for (GuiElement element : overlay.elements()) {
-                if (element.isButton && element.isHovered(adjMouseX, adjMouseY, virtualSw, virtualSh, shiftX, shiftY)) {
-
-                    if (element.clickSound != null && !element.clickSound.isEmpty()) {
-                        playSound(element.clickSound, element.clickPitch, element.clickVolume);
-                    }
-
-                    if (element.action != null) GuiNetworkHandler.sendAction(entry.getKey(), element.action);
-                    return false;
-                }
-            }
+        GuiView tip = null;
+        for (GuiView v : sorted) {
+            if (!over(v, screen) || isFront(v) != front) continue;
+            v.frame(screen.width, screen.height, container);
+            // Fuera del editor nadie más avisa de que una barra se está arrastrando
+            if (GuiActions.drag(v, mouseX, mouseY) && !client.mouse.wasLeftButtonClicked()) GuiActions.drop(v);
+            v.render(c, client.textRenderer, mouseX, mouseY, true);
+            if (v.hovered != null) tip = v;
         }
-        return true;
+        if (tip != null) tip.tooltip(c, client.textRenderer, mouseX, mouseY);
+    }
+
+    private static boolean isFront(GuiView v) {
+        return !"back".equals(Json.string(v.json, "layer", "front"));
+    }
+
+    private static boolean click(Screen screen, Click click) {
+        if (paused) return false;
+        for (int i = sorted.size() - 1; i >= 0; i--) {
+            GuiView v = sorted.get(i);
+            if (!over(v, screen) || !v.usable()) continue;
+            GuiElement e = v.buttonAt(click.x(), click.y());
+            if (e != null && GuiActions.click(v, e, click.button(), click.hasShift())) return true;
+        }
+        return holding(screen) && covers(screen, click);
+    }
+
+    private static boolean wheel(Screen screen, double x, double y, double sideways, double upDown) {
+        if (!paused) for (int i = sorted.size() - 1; i >= 0; i--) {
+            GuiView v = sorted.get(i);
+            if (over(v, screen) && v.wheel(x, y, sideways, upDown)) return true;
+        }
+        return false;
+    }
+
+    private static boolean holding(Screen screen) {
+        return screen instanceof HandledScreen<?> h && !h.getScreenHandler().getCursorStack().isEmpty();
+    }
+
+    /** Con un item en el cursor, un panel que sobresale del inventario cuenta como parte de él y no se tira el item. */
+    private static boolean covers(Screen screen, Click click) {
+        float[] c = container(screen);
+        if (c != null && click.x() >= c[0] && click.y() >= c[1] && click.x() < c[0] + c[2] && click.y() < c[1] + c[3]) return false;
+        for (GuiView v : sorted) {
+            if (!over(v, screen) || !v.usable()) continue;
+            for (GuiElement e : v.elements) if (e.shown && !e.isText() && v.contains(e, v.toViewX(click.x()), v.toViewY(click.y()))) return true;
+        }
+        return false;
     }
 }

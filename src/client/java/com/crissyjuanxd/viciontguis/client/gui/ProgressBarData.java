@@ -31,6 +31,13 @@ public record ProgressBarData(
 
         public static Direction parse(String value) {
             if (value == null) return LEFT_TO_RIGHT;
+            switch (value.trim().toLowerCase()) {
+                case "right" -> { return LEFT_TO_RIGHT; }
+                case "left" -> { return RIGHT_TO_LEFT; }
+                case "up" -> { return BOTTOM_TO_TOP; }
+                case "down" -> { return TOP_TO_BOTTOM; }
+                default -> { }
+            }
             try {
                 return Direction.valueOf(value.trim().toUpperCase());
             } catch (IllegalArgumentException e) {

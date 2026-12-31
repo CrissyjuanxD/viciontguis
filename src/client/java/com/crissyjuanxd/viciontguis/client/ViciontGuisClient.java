@@ -1,8 +1,16 @@
 package com.crissyjuanxd.viciontguis.client;
 
+import com.crissyjuanxd.viciontguis.client.editor.EditorData;
 import com.crissyjuanxd.viciontguis.client.gui.DynamicGuiScreen;
+import com.crissyjuanxd.viciontguis.client.gui.GuiKeys;
+import com.crissyjuanxd.viciontguis.client.gui.HudParts;
 import com.crissyjuanxd.viciontguis.client.gui.OverlayManager;
+import com.crissyjuanxd.viciontguis.client.gui.engine.GuiTextures;
+import com.crissyjuanxd.viciontguis.client.gui.engine.GuiVars;
+import com.crissyjuanxd.viciontguis.client.gui.engine.SlotStore;
 import com.crissyjuanxd.viciontguis.client.network.GuiNetworkHandler;
+import com.crissyjuanxd.viciontguis.client.network.SyncNetwork;
+import com.google.gson.JsonObject;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -11,6 +19,11 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import com.crissyjuanxd.viciontguis.client.editor.FancyMenuFix;
+import net.minecraft.resource.ResourceType;
+import net.minecraft.resource.SynchronousResourceReloader;
 import net.minecraft.util.Identifier;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
@@ -42,7 +55,11 @@ public class ViciontGuisClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         OverlayManager.init();
+        HudParts.init();
         GuiNetworkHandler.register();
+        // Al recargar texturas, las animaciones y tamaños se vuelven a leer
+        ResourceLoader.get(ResourceType.CLIENT_RESOURCES).registerReloader(Identifier.of("viciontguis", "texturas"),
+                (SynchronousResourceReloader) manager -> GuiTextures.clear());
 
         GuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Abrir Menu Principal",
@@ -52,25 +69,35 @@ public class ViciontGuisClient implements ClientModInitializer {
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            OverlayManager.tick();
             if (!formsAnnounced && client.player != null && client.getNetworkHandler() != null
                     && net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(
                     com.crissyjuanxd.viciontguis.client.network.GuiActionPayload.ID)) {
                 GuiNetworkHandler.sendAction("viciontguis", "viciontguis_forms_v1");
+                JsonObject hello = new JsonObject();
+                hello.addProperty("protocol", SyncNetwork.PROTOCOL);
+                SyncNetwork.send("hello", hello);
                 formsAnnounced = true;
             }
             while (GuiKey.wasPressed()) {
                 if (client.currentScreen instanceof DynamicGuiScreen) {
                     ((DynamicGuiScreen) client.currentScreen).close();
                 } else if (client.currentScreen == null) {
-                    GuiNetworkHandler.sendAction(null, "open_main");
+                    GuiKeys.pressMain();
                 }
             }
         });
+
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> FancyMenuFix.apply());
 
         // Los overlays (bossbars custom incluidas) son del servidor: se limpian al salir
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
             formsAnnounced = false;
             OverlayManager.clearAll();
+            SyncNetwork.clear();
+            GuiVars.clear();
+            SlotStore.clear();
+            EditorData.clear();
         }));
 
         // Evento: Al entrar al mundo o servidor, simulamos la llegada de los overlays desde el plugin
