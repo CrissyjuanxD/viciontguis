@@ -4,9 +4,12 @@ Mod de cliente para Fabric 1.21.11 que dibuja las guis que mandan los plugins: m
 
 - Va con el plugin **ViciontGuiPlugin** (repositorio ViciontGuiPluginAPI), que es donde se guarda todo. Mod y plugin se actualizan juntos.
 - Necesita Fabric API.
-- El mod y el plugin compilados están en **Releases**.
 
-La guía de la interfaz, los comandos y la API está en el README del plugin. Los campos para escribir se explican en [FORMULARIOS.md](FORMULARIOS.md).
+**Descargar:** [viciontguis-1.21.11-2.0.0.jar](https://github.com/CrissyjuanxD/viciontguis/raw/1.21.11/descargas/viciontguis-1.21.11-2.0.0.jar) (mod) y [ViciontGuiPlugin-2.0.0.jar](https://github.com/CrissyjuanxD/ViciontGuiPluginAPI/raw/master/descargas/ViciontGuiPlugin-2.0.0.jar) (plugin)
+
+![El editor](imagenes/editor.png)
+
+La guía de la interfaz, los comandos y la API está en el [README del plugin](https://github.com/CrissyjuanxD/ViciontGuiPluginAPI). Los campos para escribir se explican en [FORMULARIOS.md](FORMULARIOS.md).
 
 ## La interfaz
 
@@ -18,6 +21,10 @@ La abre un op con `/viciontguis` o con el botón del menú de pausa.
 - Animaciones al aparecer, todo el rato, al pasar el cursor, al pulsar y al cambiar de puesto.
 - Tipos de letra, efectos, fuentes e imágenes dentro de los textos.
 - Teclas, variables, ranuras, items y las opciones de cada plugin.
+
+![Letras](imagenes/letras.png)
+
+![Barras](imagenes/barras.png)
 
 Atajos al diseñar:
 
